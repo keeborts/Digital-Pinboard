@@ -5,6 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#c7965c">
   <title>Digital Pinboard</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" type="image/png" href="assets/icon-192.png">
+  <link rel="apple-touch-icon" href="assets/apple-touch-icon.png">
   <link rel="stylesheet" href="styles.css">
   <script defer src="board.js"></script>
   <script defer src="app.js"></script>
@@ -50,6 +53,7 @@
     <div class="info-panel" id="board-info" popover role="region" aria-label="About Digital Pinboard">
       <p class="info-credit">designed by keeborts.</p>
       <p>Notes are saved on your device. Never uploaded</p>
+      <p id="workspace-mode" class="workspace-mode"></p>
     </div>
     <div id="save-status" class="save-status" role="status" hidden><span id="save-message"></span></div>
   </main>

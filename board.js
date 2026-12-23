@@ -162,6 +162,13 @@
   // v2 uses a single atomic record for all pages, cameras and active page.
   // The original v1 keys remain untouched, including after migration.
   const WORKSPACE_KEY = "digital-pinboard.workspace.v2";
+  const PWA_WORKSPACE_KEY = "digital-pinboard.pwa.workspace.v2";
+  function workspaceKeyForMode(mode, standalone = false) {
+    return mode === "app" || standalone ? PWA_WORKSPACE_KEY : WORKSPACE_KEY;
+  }
+  function assertWorkspaceKey(key) {
+    if (key !== WORKSPACE_KEY && key !== PWA_WORKSPACE_KEY) throw new Error("Invalid workspace key");
+  }
   const HOME_PAGE_ID = "home";
   const defaultView = () => ({ x: 0, y: 0, zoom: 1 });
   function workspaceFromBoard(notes = [], view = defaultView()) {
@@ -210,13 +217,18 @@
     return workspace.pages.find(page => page.id === workspace.activePageId);
   }
 
-  function readWorkspace(storage) {
-    const raw = storage.getItem(WORKSPACE_KEY);
-    return raw === null ? workspaceFromBoard(read(storage), readView(storage)) : validateWorkspace(JSON.parse(raw));
+  function readWorkspace(storage, key = WORKSPACE_KEY) {
+    assertWorkspaceKey(key);
+    const raw = storage.getItem(key);
+    if (raw !== null) return validateWorkspace(JSON.parse(raw));
+    // Only the browser workspace may migrate old single-board data. A newly
+    // installed app must start empty, even when it shares the browser profile.
+    return key === PWA_WORKSPACE_KEY ? workspaceFromBoard() : workspaceFromBoard(read(storage), readView(storage));
   }
 
-  function writeWorkspace(storage, workspace) {
-    storage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
+  function writeWorkspace(storage, workspace, key = WORKSPACE_KEY) {
+    assertWorkspaceKey(key);
+    storage.setItem(key, JSON.stringify(workspace));
   }
 
   function addPage(workspace, id, name, parentId = null) {
@@ -282,5 +294,5 @@
     return validateWorkspace(data);
   }
 
-  root.Pinboard = Object.freeze({ KEY, COLORS, NOTE_WIDTH, NOTE_HEIGHT, EDGE, MIN_ZOOM, MAX_ZOOM, scaleOf, zoomAt, offsetView, boardToScreen, screenToBoard, visible, reveal, nextPosition, raise, read, write, readView, writeView, createBackup, parseBackup, restoreBackup, pinchView, homeView, WORKSPACE_KEY, workspaceFromBoard, validateWorkspace, validPageName, activePage, readWorkspace, writeWorkspace, addPage, pageTree, planPageDeletion, createWorkspaceBackup, parseWorkspaceBackup });
+  root.Pinboard = Object.freeze({ KEY, COLORS, NOTE_WIDTH, NOTE_HEIGHT, EDGE, MIN_ZOOM, MAX_ZOOM, scaleOf, zoomAt, offsetView, boardToScreen, screenToBoard, visible, reveal, nextPosition, raise, read, write, readView, writeView, createBackup, parseBackup, restoreBackup, pinchView, homeView, WORKSPACE_KEY, PWA_WORKSPACE_KEY, workspaceKeyForMode, workspaceFromBoard, validateWorkspace, validPageName, activePage, readWorkspace, writeWorkspace, addPage, pageTree, planPageDeletion, createWorkspaceBackup, parseWorkspaceBackup });
 })(globalThis);

@@ -1,6 +1,12 @@
 (function () {
   "use strict";
   const model = window.Pinboard;
+  // The manifest launches ?mode=app. The standalone fallback also supports
+  // installation flows that launch the original page instead of start_url.
+  const standalone = window.matchMedia("(display-mode: standalone)").matches || navigator.standalone === true;
+  const workspaceKey = model.workspaceKeyForMode(new URLSearchParams(location.search).get("mode"), standalone);
+  const isPwa = workspaceKey === model.PWA_WORKSPACE_KEY;
+  const workspaceLabel = isPwa ? "installed app" : "browser";
   const board = document.getElementById("board");
   const viewport = document.getElementById("board-viewport");
   const surface = document.getElementById("cork-surface");
@@ -41,8 +47,8 @@
   }
   try {
     storage = window.localStorage;
-    needsMigration = storage.getItem(model.WORKSPACE_KEY) === null;
-    workspace = model.readWorkspace(storage);
+    needsMigration = storage.getItem(workspaceKey) === null;
+    workspace = model.readWorkspace(storage, workspaceKey);
     notes = model.activePage(workspace).notes;
     view = model.activePage(workspace).view;
   } catch {
@@ -60,7 +66,7 @@
     syncActivePage();
     if (loadFailed) return;
     try {
-      model.writeWorkspace(storage, workspace);
+      model.writeWorkspace(storage, workspace, workspaceKey);
       report();
     } catch {
       report("Not saved — browser storage is unavailable. Export a backup to keep your changes.");
@@ -157,7 +163,7 @@
     const descendants = subpages ? " and its " + subpages + " subpage(s)" : "";
     if (!window.confirm("Delete \"" + page.name + "\"" + descendants + "?\n\n" +
       "This permanently removes " + plan.pageCount + " page(s) and " + plan.noteCount + " note(s). Export a backup first if you want to keep them.")) return;
-    try { model.writeWorkspace(storage, plan.nextWorkspace); }
+    try { model.writeWorkspace(storage, plan.nextWorkspace, workspaceKey); }
     catch {
       report("Page could not be deleted — your current pages are unchanged.");
       return;
@@ -505,7 +511,7 @@
       const url = URL.createObjectURL(backup);
       const link = document.createElement("a");
       link.href = url;
-      link.download = "digital-pinboard-backup-" + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
+      link.download = "digital-pinboard-backup-" + (isPwa ? "app-" : "") + new Date().toISOString().replace(/[:.]/g, "-") + ".json";
       document.body.append(link);
       try { link.click(); }
       finally {
@@ -536,10 +542,10 @@
       syncActivePage();
       const count = data => data.pages.reduce((total, page) => total + page.notes.length, 0);
       const warning = loadFailed ? " This also replaces any unreadable saved notes." : "";
-      if (!window.confirm("Import " + backup.pages.length + " page(s) with " + count(backup) + " note(s)? This replaces ALL current pages (" +
+      if (!window.confirm("Import " + backup.pages.length + " page(s) with " + count(backup) + " note(s)? This replaces ALL current pages in the " + workspaceLabel + " workspace (" +
         workspace.pages.length + " page(s), " + count(workspace) + " note(s))." + warning +
         "\n\nCancel and export a backup first if you want to keep them.")) return;
-      try { model.writeWorkspace(storage, backup); }
+      try { model.writeWorkspace(storage, backup, workspaceKey); }
       catch {
         report("Import could not be saved — your current pages are unchanged.");
         return;
@@ -552,9 +558,18 @@
     } finally { importButton.disabled = false; }
   });
 
+  // Small mode label inside the existing information popover (no new chrome).
+  const modeInfo = document.getElementById("workspace-mode");
+  if (modeInfo) modeInfo.textContent = isPwa ? "Installed app workspace · separate from your browser" : "Browser workspace · separate from the installed app";
   renderActivePage();
   // Materialize the migrated workspace once; legacy keys are never deleted.
   if (!loadFailed && needsMigration) save();
   if ("ResizeObserver" in window) new ResizeObserver(renderView).observe(viewport);
   else window.addEventListener("resize", renderView);
+  const workerURL = document.querySelector('link[rel="manifest"]');
+  if (workerURL && window.isSecureContext && "serviceWorker" in navigator) {
+    const script = new URL("sw.js", workerURL.href);
+    navigator.serviceWorker.register(script.href, { scope: new URL("./", script).href })
+      .catch(error => console.warn("Offline setup unavailable", error));
+  }
 })();
