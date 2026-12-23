@@ -20,6 +20,7 @@
   const pageList = document.getElementById("page-list");
   const pageForm = document.getElementById("page-form");
   const pageInput = document.getElementById("page-input");
+  const deletePageButton = document.getElementById("delete-page");
   const cards = new Map();
   let workspace = model.workspaceFromBoard();
   let notes = model.activePage(workspace).notes;
@@ -76,6 +77,9 @@
     const active = model.activePage(workspace);
     pageName.textContent = active.name;
     pageButton.setAttribute("aria-label", "Pages — " + active.name);
+    const canDelete = !!model.planPageDeletion(workspace, active.id).nextWorkspace && !loadFailed;
+    deletePageButton.disabled = !canDelete;
+    deletePageButton.title = loadFailed ? "Saved workspace unavailable" : canDelete ? "Delete current page and its subpages" : "Keep at least one page";
     pageList.replaceChildren();
     for (const { page, depth } of model.pageTree(workspace)) {
       const button = document.createElement("button");
@@ -143,6 +147,27 @@
   document.getElementById("new-page").addEventListener("click", () => showPageForm("root"));
   document.getElementById("new-subpage").addEventListener("click", () => showPageForm("child"));
   document.getElementById("rename-page").addEventListener("click", () => showPageForm("rename"));
+  deletePageButton.addEventListener("click", () => {
+    if (interactionBusy() || loadFailed) return;
+    syncActivePage();
+    const page = model.activePage(workspace);
+    const plan = model.planPageDeletion(workspace, page.id);
+    if (!plan.nextWorkspace) return; // Never delete the only remaining tree.
+    const subpages = plan.pageCount - 1;
+    const descendants = subpages ? " and its " + subpages + " subpage(s)" : "";
+    if (!window.confirm("Delete \"" + page.name + "\"" + descendants + "?\n\n" +
+      "This permanently removes " + plan.pageCount + " page(s) and " + plan.noteCount + " note(s). Export a backup first if you want to keep them.")) return;
+    try { model.writeWorkspace(storage, plan.nextWorkspace); }
+    catch {
+      report("Page could not be deleted — your current pages are unchanged.");
+      return;
+    }
+    workspace = plan.nextWorkspace;
+    closePageForm();
+    renderActivePage();
+    pagePanel.hidePopover();
+    report("Deleted " + plan.pageCount + " page(s).", "success");
+  });
   document.getElementById("cancel-page").addEventListener("click", closePageForm);
   pageInput.addEventListener("input", () => pageInput.setCustomValidity(""));
   pagePanel.addEventListener("toggle", event => { if (event.newState === "closed") closePageForm(); });

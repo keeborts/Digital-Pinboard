@@ -244,6 +244,30 @@
     return result;
   }
 
+  // Deletion is planned without mutating the live workspace. A parent and its
+  // descendants are one subtree; preserve an active page outside the subtree.
+  function planPageDeletion(workspace, id) {
+    const tree = pageTree(workspace);
+    const start = tree.findIndex(({ page }) => page.id === id);
+    if (start < 0) throw new Error("Unknown page");
+    const { page: target, depth } = tree[start];
+    const removed = new Set([id]);
+    let noteCount = target.notes.length;
+    for (let i = start + 1; i < tree.length && tree[i].depth > depth; i++) {
+      removed.add(tree[i].page.id);
+      noteCount += tree[i].page.notes.length;
+    }
+    const pages = workspace.pages.filter(page => !removed.has(page.id));
+    let nextWorkspace = null;
+    if (pages.length) {
+      const activePageId = removed.has(workspace.activePageId)
+        ? target.parentId ?? pages.find(page => page.parentId === null).id
+        : workspace.activePageId;
+      nextWorkspace = { ...workspace, activePageId, pages };
+    }
+    return { pageCount: removed.size, noteCount, nextWorkspace };
+  }
+
   function createWorkspaceBackup(workspace) {
     return JSON.stringify({ format: BACKUP_FORMAT, ...workspace }, null, 2);
   }
@@ -258,5 +282,5 @@
     return validateWorkspace(data);
   }
 
-  root.Pinboard = Object.freeze({ KEY, COLORS, NOTE_WIDTH, NOTE_HEIGHT, EDGE, MIN_ZOOM, MAX_ZOOM, scaleOf, zoomAt, offsetView, boardToScreen, screenToBoard, visible, reveal, nextPosition, raise, read, write, readView, writeView, createBackup, parseBackup, restoreBackup, pinchView, homeView, WORKSPACE_KEY, workspaceFromBoard, validateWorkspace, validPageName, activePage, readWorkspace, writeWorkspace, addPage, pageTree, createWorkspaceBackup, parseWorkspaceBackup });
+  root.Pinboard = Object.freeze({ KEY, COLORS, NOTE_WIDTH, NOTE_HEIGHT, EDGE, MIN_ZOOM, MAX_ZOOM, scaleOf, zoomAt, offsetView, boardToScreen, screenToBoard, visible, reveal, nextPosition, raise, read, write, readView, writeView, createBackup, parseBackup, restoreBackup, pinchView, homeView, WORKSPACE_KEY, workspaceFromBoard, validateWorkspace, validPageName, activePage, readWorkspace, writeWorkspace, addPage, pageTree, planPageDeletion, createWorkspaceBackup, parseWorkspaceBackup });
 })(globalThis);

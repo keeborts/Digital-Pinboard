@@ -189,6 +189,9 @@ button:focus-visible { outline: 2px solid #5b654b; outline-offset: 3px; }
 .page-row:hover, .page-actions button:hover, .page-form button:hover { background: #7e54221a; }
 .page-actions { display: flex; flex-wrap: wrap; gap: 4px; border-top: 1px solid #7e542229; margin-top: 8px; padding-top: 8px; }
 .page-actions button, .page-form button { border: 1px solid #7e542233; border-radius: 4px; padding: 8px; background: transparent; color: inherit; cursor: pointer; font-size: 13px; }
+.page-actions .page-delete { color: #983d2c; }
+.page-actions .page-delete:hover:not(:disabled) { background: #983d2c13; border-color: #983d2c55; }
+.page-actions button:disabled { opacity: .4; cursor: default; background: transparent; }
 .page-form { margin-top: 12px; font-size: 13px; }
 .page-form[hidden] { display: none; }
 .page-form label { display: block; margin-bottom: 5px; }
