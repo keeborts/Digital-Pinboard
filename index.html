@@ -11,20 +11,36 @@
 </head>
 <body>
   <main class="app">
-    <div class="board-viewport" id="board-viewport" aria-label="Corkboard workspace. Scroll or drag the cork to move around." tabindex="0">
+    <div class="board-viewport" id="board-viewport" aria-label="Corkboard workspace. Scroll or drag the cork to move around. Pinch to zoom." tabindex="0">
       <section class="board" id="board" aria-label="Pinned notes"><div class="cork-surface" id="cork-surface" aria-hidden="true"></div></section>
     </div>
     <button class="paper-choice paper-cream" type="button" data-color="cream" aria-label="Drag to spawn a new note, or click to add one" title="Drag to spawn a new note"><span>Drag to spawn<br> a new note</span></button>
+    <button class="page-button" id="page-button" type="button" popovertarget="page-panel" aria-label="Pages" title="Switch or manage pages">
+      <svg aria-hidden="true" width="19" height="19" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5h7l2 2h9v12H3z"/></svg><span id="page-name">Home</span><span class="page-chevron" aria-hidden="true">⌄</span>
+    </button>
+    <div class="page-panel" id="page-panel" popover role="region" aria-label="Pages">
+      <div id="page-list" class="page-list" aria-label="Page hierarchy"></div>
+      <div class="page-actions">
+        <button id="new-page" type="button">+ Page</button>
+        <button id="new-subpage" type="button">+ Subpage</button>
+        <button id="rename-page" type="button">Rename</button>
+      </div>
+      <form id="page-form" class="page-form" hidden>
+        <label id="page-form-label" for="page-input">Page name</label>
+        <div><input id="page-input" type="text" maxlength="100" required autocomplete="off"><button type="submit">Save</button><button id="cancel-page" type="button">Cancel</button></div>
+      </form>
+    </div>
     <div class="zoom-controls" role="group" aria-label="Board zoom">
+      <button id="home-view" type="button" aria-label="Return to board origin" title="Return to board origin"><svg aria-hidden="true" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="m3 10 9-7 9 7M5 9v11h5v-6h4v6h5V9"/></svg></button>
       <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
       <button id="zoom-reset" type="button" aria-label="Reset zoom to 100 percent" title="Reset zoom">100%</button>
       <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
     </div>
-    <div class="backup-controls" role="group" aria-label="Board backups">
-      <button class="corner-button" id="export-board" type="button" aria-label="Export board" title="Export board (JSON backup)">
+    <div class="backup-controls" role="group" aria-label="Workspace backups">
+      <button class="corner-button" id="export-board" type="button" aria-label="Export all pages" title="Export all pages (JSON backup)">
         <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
       </button>
-      <button class="corner-button" id="import-board" type="button" aria-label="Import board" title="Import board (restore JSON backup)">
+      <button class="corner-button" id="import-board" type="button" aria-label="Import all pages" title="Import all pages (restore JSON backup)">
         <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>
       </button>
       <input id="backup-file" type="file" accept=".json,application/json" hidden>

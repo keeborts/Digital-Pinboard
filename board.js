@@ -41,6 +41,21 @@
     return { x: point.x - anchor.x / zoom, y: point.y - anchor.y / zoom, zoom };
   }
 
+  // Keep the world point under the initial midpoint beneath the moving
+  // midpoint of the two fingers, even when zoom reaches its limits.
+  function pinchView(view, start, current) {
+    const midpoint = pair => ({ x: (pair[0].x + pair[1].x) / 2, y: (pair[0].y + pair[1].y) / 2 });
+    const distance = pair => Math.hypot(pair[0].x - pair[1].x, pair[0].y - pair[1].y);
+    const initial = midpoint(start), target = midpoint(current);
+    const world = screenToBoard(view, initial);
+    const zoom = clampZoom(scaleOf(view) * distance(current) / Math.max(distance(start), 1));
+    return { x: world.x - target.x / zoom, y: world.y - target.y / zoom, zoom };
+  }
+
+  function homeView(view) {
+    return { x: 0, y: 0, zoom: scaleOf(view) };
+  }
+
   function nextPosition(notes, view) {
     const startX = view.left + EDGE + 10;
     const startY = view.top + EDGE + 10;
@@ -144,5 +159,104 @@
     return true;
   }
 
-  root.Pinboard = Object.freeze({ KEY, COLORS, NOTE_WIDTH, NOTE_HEIGHT, EDGE, MIN_ZOOM, MAX_ZOOM, scaleOf, zoomAt, offsetView, boardToScreen, screenToBoard, visible, reveal, nextPosition, raise, read, write, readView, writeView, createBackup, parseBackup, restoreBackup });
+  // v2 uses a single atomic record for all pages, cameras and active page.
+  // The original v1 keys remain untouched, including after migration.
+  const WORKSPACE_KEY = "digital-pinboard.workspace.v2";
+  const HOME_PAGE_ID = "home";
+  const defaultView = () => ({ x: 0, y: 0, zoom: 1 });
+  function workspaceFromBoard(notes = [], view = defaultView()) {
+    return { version: 2, activePageId: HOME_PAGE_ID, pages: [{ id: HOME_PAGE_ID, parentId: null, name: "Home", notes, view }] };
+  }
+
+  function validateView(view) {
+    if (!view || !finite(view.x) || !finite(view.y) || !finite(view.zoom) ||
+        view.zoom < MIN_ZOOM || view.zoom > MAX_ZOOM) throw new Error("Invalid page view");
+    return { x: view.x, y: view.y, zoom: view.zoom };
+  }
+
+  function validPageName(name) {
+    return typeof name === "string" && !!name.trim() && name.length <= 100;
+  }
+
+  function validateWorkspace(data) {
+    if (!data || data.version !== 2 || !Array.isArray(data.pages) || !data.pages.length) throw new Error("Invalid workspace");
+    const byId = new Map();
+    const pages = data.pages.map(page => {
+      if (!page || typeof page.id !== "string" || !page.id || byId.has(page.id) ||
+          !(page.parentId === null || typeof page.parentId === "string") || !validPageName(page.name)) throw new Error("Invalid page");
+      const clean = { id: page.id, parentId: page.parentId, name: page.name.trim(),
+        notes: validateNotes({ version: 1, notes: page.notes }), view: validateView(page.view) };
+      byId.set(clean.id, clean);
+      return clean;
+    });
+    if (!byId.has(data.activePageId)) throw new Error("Invalid active page");
+    // Resolve parent chains iteratively to reject cycles and orphan pages, even
+    // when an imported hierarchy is extremely deep. Each page is visited once.
+    const resolved = new Set();
+    for (const page of pages) {
+      let id = page.id;
+      const path = new Set();
+      while (id !== null && !resolved.has(id)) {
+        if (path.has(id) || !byId.has(id)) throw new Error("Invalid page hierarchy");
+        path.add(id);
+        id = byId.get(id).parentId;
+      }
+      for (const id of path) resolved.add(id);
+    }
+    return { version: 2, activePageId: data.activePageId, pages };
+  }
+
+  function activePage(workspace) {
+    return workspace.pages.find(page => page.id === workspace.activePageId);
+  }
+
+  function readWorkspace(storage) {
+    const raw = storage.getItem(WORKSPACE_KEY);
+    return raw === null ? workspaceFromBoard(read(storage), readView(storage)) : validateWorkspace(JSON.parse(raw));
+  }
+
+  function writeWorkspace(storage, workspace) {
+    storage.setItem(WORKSPACE_KEY, JSON.stringify(workspace));
+  }
+
+  function addPage(workspace, id, name, parentId = null) {
+    if (!validPageName(name) || typeof id !== "string" || !id || workspace.pages.some(page => page.id === id) ||
+        (parentId !== null && !workspace.pages.some(page => page.id === parentId))) throw new Error("Invalid new page");
+    const page = { id, parentId, name: name.trim(), notes: [], view: defaultView() };
+    workspace.pages.push(page);
+    return page;
+  }
+
+  // Preorder tree traversal, in creation order, with no recursive stack limit.
+  function pageTree(workspace) {
+    const children = new Map();
+    for (const page of workspace.pages) {
+      if (!children.has(page.parentId)) children.set(page.parentId, []);
+      children.get(page.parentId).push(page);
+    }
+    const result = [], stack = (children.get(null) || []).slice().reverse().map(page => ({ page, depth: 0 }));
+    while (stack.length) {
+      const item = stack.pop();
+      result.push(item);
+      const nested = children.get(item.page.id) || [];
+      for (let i = nested.length - 1; i >= 0; i--) stack.push({ page: nested[i], depth: item.depth + 1 });
+    }
+    return result;
+  }
+
+  function createWorkspaceBackup(workspace) {
+    return JSON.stringify({ format: BACKUP_FORMAT, ...workspace }, null, 2);
+  }
+
+  function parseWorkspaceBackup(raw) {
+    const data = JSON.parse(raw);
+    if (!data || data.format !== BACKUP_FORMAT) throw new Error("Unrecognized backup");
+    if (data.version === 1) {
+      const legacy = parseBackup(raw);
+      return workspaceFromBoard(legacy.notes, legacy.view);
+    }
+    return validateWorkspace(data);
+  }
+
+  root.Pinboard = Object.freeze({ KEY, COLORS, NOTE_WIDTH, NOTE_HEIGHT, EDGE, MIN_ZOOM, MAX_ZOOM, scaleOf, zoomAt, offsetView, boardToScreen, screenToBoard, visible, reveal, nextPosition, raise, read, write, readView, writeView, createBackup, parseBackup, restoreBackup, pinchView, homeView, WORKSPACE_KEY, workspaceFromBoard, validateWorkspace, validPageName, activePage, readWorkspace, writeWorkspace, addPage, pageTree, createWorkspaceBackup, parseWorkspaceBackup });
 })(globalThis);
