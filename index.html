@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#c7965c">
+  <title>Digital Pinboard</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="board.js"></script>
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <main class="app">
+    <div class="board-viewport" id="board-viewport" aria-label="Corkboard workspace. Scroll or drag the cork to move around." tabindex="0">
+      <section class="board" id="board" aria-label="Pinned notes"><div class="cork-surface" id="cork-surface" aria-hidden="true"></div></section>
+    </div>
+    <button class="paper-choice paper-cream" type="button" data-color="cream" aria-label="Drag to spawn a new note, or click to add one" title="Drag to spawn a new note"><span>Drag to spawn<br> a new note</span></button>
+    <div class="zoom-controls" role="group" aria-label="Board zoom">
+      <button id="zoom-out" type="button" aria-label="Zoom out" title="Zoom out">−</button>
+      <button id="zoom-reset" type="button" aria-label="Reset zoom to 100 percent" title="Reset zoom">100%</button>
+      <button id="zoom-in" type="button" aria-label="Zoom in" title="Zoom in">+</button>
+    </div>
+    <div class="backup-controls" role="group" aria-label="Board backups">
+      <button class="corner-button" id="export-board" type="button" aria-label="Export board" title="Export board (JSON backup)">
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12m-5-5 5 5 5-5M4 16v4h16v-4"/></svg>
+      </button>
+      <button class="corner-button" id="import-board" type="button" aria-label="Import board" title="Import board (restore JSON backup)">
+        <svg aria-hidden="true" width="21" height="21" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"><path d="M12 15V3m-5 5 5-5 5 5M4 16v4h16v-4"/></svg>
+      </button>
+      <input id="backup-file" type="file" accept=".json,application/json" hidden>
+    </div>
+    <button class="info-button corner-button" type="button" popovertarget="board-info" aria-label="Information" title="Information">i</button>
+    <div class="info-panel" id="board-info" popover role="region" aria-label="About Digital Pinboard">
+      <p class="info-credit">designed by keeborts.</p>
+      <p>Notes are saved on your device. Never uploaded</p>
+    </div>
+    <div id="save-status" class="save-status" role="status" hidden><span id="save-message"></span></div>
+  </main>
+  <noscript><p class="no-script">Enable JavaScript to create and save notes on your pinboard.</p></noscript>
+</body>
+</html>

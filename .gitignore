@@ -1,0 +1,13 @@
+# Publish only the static website and its short public documentation.
+# Everything else (including local agent instructions, tests, media and secrets)
+# is private by default. Explicitly allow new public assets when needed.
+*
+!/.gitignore
+!/.nojekyll
+!/README.md
+!/index.html
+!/app.js
+!/board.js
+!/styles.css
+!/assets/
+!/assets/cork.jpg
