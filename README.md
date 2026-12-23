@@ -2,7 +2,7 @@
 
 An endless digital corkboard for handwritten notes. No account, backend or installation required.
 
-**[Open DigitalPinboard](https://keeborts.github.io/DIgital-Pinboard/)**
+**[Open DigitalPinboard](https://keeborts.github.io/Digital-Pinboard/)**
 
 - Drag paper from the upper-right corner to create a note, then type on it.
 - Move notes by their pins, and remove them with the torn-paper icon.
