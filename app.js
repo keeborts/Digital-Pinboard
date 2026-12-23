@@ -13,11 +13,22 @@
   const exportButton = document.getElementById("export-board");
   const importButton = document.getElementById("import-board");
   const backupFile = document.getElementById("backup-file");
+  const homeButton = document.getElementById("home-view");
+  const pageButton = document.getElementById("page-button");
+  const pageName = document.getElementById("page-name");
+  const pagePanel = document.getElementById("page-panel");
+  const pageList = document.getElementById("page-list");
+  const pageForm = document.getElementById("page-form");
+  const pageInput = document.getElementById("page-input");
+  const deletePageButton = document.getElementById("delete-page");
   const cards = new Map();
-  let notes = [];
-  let view = { x: 0, y: 0, zoom: 1 };
+  let workspace = model.workspaceFromBoard();
+  let notes = model.activePage(workspace).notes;
+  let view = model.activePage(workspace).view;
+  let pageAction = null;
   let storage;
   let loadFailed = false;
+  let needsMigration = false;
   let fallbackId = 0;
   let statusTimer;
 
@@ -30,29 +41,157 @@
   }
   try {
     storage = window.localStorage;
-    notes = model.read(storage);
-    view = model.readView(storage);
+    needsMigration = storage.getItem(model.WORKSPACE_KEY) === null;
+    workspace = model.readWorkspace(storage);
+    notes = model.activePage(workspace).notes;
+    view = model.activePage(workspace).view;
   } catch {
     loadFailed = true;
     report("Saved board unavailable; changes stay in this tab.");
   }
 
+  function syncActivePage() {
+    const page = model.activePage(workspace);
+    page.notes = notes;
+    page.view = view;
+  }
+
   function save() {
+    syncActivePage();
     if (loadFailed) return;
     try {
-      model.write(storage, notes);
-      model.writeView(storage, view);
+      model.writeWorkspace(storage, workspace);
       report();
     } catch {
-      report("Not saved — browser storage is unavailable.");
+      report("Not saved — browser storage is unavailable. Export a backup to keep your changes.");
     }
   }
 
-  function saveView() {
-    if (loadFailed) return;
-    try { model.writeView(storage, view); }
-    catch { report("Board position could not be saved."); }
+  function saveView() { save(); }
+
+  function makeId() {
+    return window.crypto?.randomUUID?.() || Date.now().toString(36) + "-" + (++fallbackId) + "-" + Math.random().toString(36).slice(2);
   }
+
+  function renderPages() {
+    const active = model.activePage(workspace);
+    pageName.textContent = active.name;
+    pageButton.setAttribute("aria-label", "Pages — " + active.name);
+    const canDelete = !!model.planPageDeletion(workspace, active.id).nextWorkspace && !loadFailed;
+    deletePageButton.disabled = !canDelete;
+    deletePageButton.title = loadFailed ? "Saved workspace unavailable" : canDelete ? "Delete current page and its subpages" : "Keep at least one page";
+    pageList.replaceChildren();
+    for (const { page, depth } of model.pageTree(workspace)) {
+      const button = document.createElement("button");
+      button.className = "page-row";
+      button.type = "button";
+      button.dataset.pageId = page.id;
+      button.style.paddingLeft = 8 + Math.min(depth, 8) * 13 + "px";
+      if (page.id === active.id) button.setAttribute("aria-current", "page");
+      button.setAttribute("aria-label", page.name + (depth ? ", nested page, level " + (depth + 1) : ", top-level page"));
+      const mark = document.createElement("span");
+      mark.textContent = depth ? "↳" : "▪";
+      mark.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.textContent = page.name;
+      button.append(mark, name);
+      button.addEventListener("click", () => {
+        if (interactionBusy()) return;
+        activatePage(page.id);
+        pagePanel.hidePopover();
+      });
+      pageList.append(button);
+    }
+  }
+
+  function interactionBusy() {
+    return drag || pointers.size || board.querySelector(".is-moving");
+  }
+
+  function renderActivePage() {
+    for (const card of cards.values()) card.remove();
+    cards.clear();
+    const page = model.activePage(workspace);
+    notes = page.notes;
+    view = page.view;
+    notes.forEach(makeCard);
+    updateLayers();
+    renderView();
+    renderPages();
+  }
+
+  function activatePage(id) {
+    syncActivePage();
+    workspace.activePageId = id;
+    renderActivePage();
+    save();
+  }
+
+  function closePageForm() {
+    pageAction = null;
+    pageForm.hidden = true;
+    pageInput.value = "";
+  }
+
+  function showPageForm(action) {
+    if (interactionBusy()) return;
+    pageAction = action;
+    const active = model.activePage(workspace);
+    document.getElementById("page-form-label").textContent = action === "rename" ? "Rename page" : action === "child" ? "Subpage of " + active.name : "New page name";
+    pageInput.value = action === "rename" ? active.name : "";
+    pageInput.setCustomValidity("");
+    pageForm.hidden = false;
+    pageInput.focus();
+    pageInput.select();
+  }
+  document.getElementById("new-page").addEventListener("click", () => showPageForm("root"));
+  document.getElementById("new-subpage").addEventListener("click", () => showPageForm("child"));
+  document.getElementById("rename-page").addEventListener("click", () => showPageForm("rename"));
+  deletePageButton.addEventListener("click", () => {
+    if (interactionBusy() || loadFailed) return;
+    syncActivePage();
+    const page = model.activePage(workspace);
+    const plan = model.planPageDeletion(workspace, page.id);
+    if (!plan.nextWorkspace) return; // Never delete the only remaining tree.
+    const subpages = plan.pageCount - 1;
+    const descendants = subpages ? " and its " + subpages + " subpage(s)" : "";
+    if (!window.confirm("Delete \"" + page.name + "\"" + descendants + "?\n\n" +
+      "This permanently removes " + plan.pageCount + " page(s) and " + plan.noteCount + " note(s). Export a backup first if you want to keep them.")) return;
+    try { model.writeWorkspace(storage, plan.nextWorkspace); }
+    catch {
+      report("Page could not be deleted — your current pages are unchanged.");
+      return;
+    }
+    workspace = plan.nextWorkspace;
+    closePageForm();
+    renderActivePage();
+    pagePanel.hidePopover();
+    report("Deleted " + plan.pageCount + " page(s).", "success");
+  });
+  document.getElementById("cancel-page").addEventListener("click", closePageForm);
+  pageInput.addEventListener("input", () => pageInput.setCustomValidity(""));
+  pagePanel.addEventListener("toggle", event => { if (event.newState === "closed") closePageForm(); });
+  pageForm.addEventListener("submit", event => {
+    event.preventDefault();
+    if (!pageAction || interactionBusy()) return;
+    const name = pageInput.value.trim();
+    if (!model.validPageName(name)) {
+      pageInput.setCustomValidity("Enter a page name (1–100 characters).");
+      pageInput.reportValidity();
+      return;
+    }
+    if (pageAction === "rename") {
+      model.activePage(workspace).name = name;
+      renderPages();
+      save();
+    } else {
+      const parentId = pageAction === "child" ? workspace.activePageId : null;
+      const page = model.addPage(workspace, makeId(), name, parentId);
+      activatePage(page.id);
+    }
+    closePageForm();
+    pagePanel.hidePopover();
+  });
 
   function updatePosition(note, card) {
     const screen = model.boardToScreen(view, note);
@@ -76,10 +215,10 @@
     zoomOut.disabled = zoom <= model.MIN_ZOOM;
   }
 
-  function setView(next) {
+  function setView(next, persist = true) {
     view = next;
     renderView();
-    saveView();
+    if (persist) saveView();
   }
 
   function pointerOnBoard(event) {
@@ -92,9 +231,10 @@
   }
 
   function changeZoom(zoom, anchor = centerOfBoard()) {
-    setView(model.zoomAt(view, zoom, anchor));
+    if (!interactionBusy()) setView(model.zoomAt(view, zoom, anchor));
   }
 
+  homeButton.addEventListener("click", () => { if (!interactionBusy()) setView(model.homeView(view)); });
   zoomIn.addEventListener("click", () => changeZoom(model.scaleOf(view) * 1.25));
   zoomOut.addEventListener("click", () => changeZoom(model.scaleOf(view) / 1.25));
   zoomReset.addEventListener("click", () => changeZoom(1));
@@ -159,7 +299,7 @@
 
     let move = null;
     grab.addEventListener("pointerdown", event => {
-      if (!event.isPrimary || event.button !== 0 || move) return;
+      if (!event.isPrimary || event.button !== 0 || move || pointers.size || drag) return;
       event.preventDefault();
       grab.focus({ preventScroll: true });
       raise(note);
@@ -209,7 +349,7 @@
 
   function addNote(color, position, revealNote = true) {
     const note = {
-      id: window.crypto?.randomUUID?.() || Date.now().toString(36) + "-" + (++fallbackId) + "-" + Math.random().toString(36).slice(2),
+      id: makeId(),
       color, text: "", ...position
     };
     notes.push(note);
@@ -229,7 +369,7 @@
   let suppressClick = false;
   const color = source.dataset.color;
   source.addEventListener("pointerdown", event => {
-    if (!event.isPrimary || event.button !== 0 || drag) return;
+    if (!event.isPrimary || event.button !== 0 || drag || pointers.size || board.querySelector(".is-moving")) return;
     event.preventDefault();
     source.focus({ preventScroll: true });
     suppressClick = false;
@@ -265,7 +405,7 @@
     if (event.type !== "pointerup") return;
     const rect = viewport.getBoundingClientRect();
     if (event.clientX < rect.left || event.clientX >= rect.right || event.clientY < rect.top || event.clientY >= rect.bottom) return;
-    if (document.elementFromPoint(event.clientX, event.clientY)?.closest(".paper-choice, .zoom-controls, .backup-controls, .info-button, .info-panel")) return;
+    if (document.elementFromPoint(event.clientX, event.clientY)?.closest(".paper-choice, .zoom-controls, .backup-controls, .info-button, .info-panel, .page-button, .page-panel")) return;
     const zoom = model.scaleOf(view);
     addNote(color, model.screenToBoard(view, { x: event.clientX - rect.left - model.NOTE_WIDTH * zoom / 2,
       y: event.clientY - rect.top - 28 * zoom }), false);
@@ -280,6 +420,7 @@
 
   // Wheel/trackpad and grabbing bare cork move a virtual camera, never the notes.
   viewport.addEventListener("wheel", event => {
+    if (pointers.size || drag || board.querySelector(".is-moving")) { event.preventDefault(); return; }
     const factor = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? viewport.clientHeight : 1;
     // Chromium trackpad pinch arrives as a modified wheel event.
     if (event.ctrlKey || event.metaKey) {
@@ -297,36 +438,57 @@
     setView(model.offsetView(view, dx, dy));
   }, { passive: false });
 
-  let pan = null;
+  // The cork owns its pointers, never the text editors or the paper controls.
+  // Rebase whenever a finger enters/leaves so one-to-two-to-one transitions
+  // never snap the camera. Save at gesture boundaries, not on every move.
+  const pointers = new Map();
+  let pointerKind = null;
+  let gesture = null;
+  function rebaseGesture() {
+    gesture = pointers.size ? { start: { ...view }, points: [...pointers.values()] } : null;
+    board.classList.toggle("is-panning", !!gesture);
+  }
   surface.addEventListener("pointerdown", event => {
-    if (!event.isPrimary || event.button !== 0 || pan) return;
+    if (event.button !== 0 || drag || board.querySelector(".is-moving") || pointers.size >= 2 || pointers.has(event.pointerId)) return;
+    if (!pointers.size && !event.isPrimary) return;
+    if (pointers.size && (pointerKind !== "touch" || event.pointerType !== "touch")) return;
     event.preventDefault();
-    viewport.focus({ preventScroll: true });
+    if (!pointers.size) {
+      viewport.focus({ preventScroll: true });
+      pointerKind = event.pointerType;
+    }
     surface.setPointerCapture(event.pointerId);
-    pan = { id: event.pointerId, x: event.clientX, y: event.clientY, start: { ...view } };
-    board.classList.add("is-panning");
+    pointers.set(event.pointerId, pointerOnBoard(event));
+    rebaseGesture();
   });
   function movePan(event) {
-    if (!pan || event.pointerId !== pan.id) return;
-    setView(model.offsetView(pan.start, pan.x - event.clientX, pan.y - event.clientY));
+    if (!gesture || !pointers.has(event.pointerId)) return;
+    pointers.set(event.pointerId, pointerOnBoard(event));
+    const points = [...pointers.values()];
+    if (points.length === 2) setView(model.pinchView(gesture.start, gesture.points, points), false);
+    else setView(model.offsetView(gesture.start, gesture.points[0].x - points[0].x, gesture.points[0].y - points[0].y), false);
   }
   function endPan(event) {
-    if (!pan || event.pointerId !== pan.id) return;
+    if (!pointers.has(event.pointerId)) return;
     if (event.type === "pointerup") movePan(event);
-    pan = null;
-    board.classList.remove("is-panning");
+    pointers.delete(event.pointerId);
+    rebaseGesture();
+    if (!pointers.size) pointerKind = null;
+    saveView();
   }
   surface.addEventListener("pointermove", movePan);
   surface.addEventListener("pointerup", endPan);
   surface.addEventListener("pointercancel", endPan);
   surface.addEventListener("lostpointercapture", endPan);
+  window.addEventListener("pagehide", () => { if (pointers.size) saveView(); });
+  document.addEventListener("visibilitychange", () => { if (document.hidden && pointers.size) saveView(); });
   viewport.addEventListener("keydown", event => {
-    if (event.target !== viewport || event.ctrlKey || event.metaKey) return;
+    if (event.target !== viewport || event.ctrlKey || event.metaKey || interactionBusy()) return;
     const deltas = { ArrowLeft: [-90, 0], ArrowRight: [90, 0], ArrowUp: [0, -90], ArrowDown: [0, 90],
       PageUp: [0, -viewport.clientHeight], PageDown: [0, viewport.clientHeight] };
     if (event.key === "Home") {
       event.preventDefault();
-      setView({ x: 0, y: 0, zoom: model.scaleOf(view) });
+      setView(model.homeView(view));
     } else if (event.key === "+" || event.key === "=" || event.key === "-" || event.key === "0") {
       event.preventDefault();
       changeZoom(event.key === "0" ? 1 : model.scaleOf(view) * (event.key === "-" ? 0.8 : 1.25));
@@ -338,7 +500,8 @@
 
   exportButton.addEventListener("click", () => {
     try {
-      const backup = new Blob([model.createBackup(notes, view)], { type: "application/json" });
+      syncActivePage();
+      const backup = new Blob([model.createWorkspaceBackup(workspace)], { type: "application/json" });
       const url = URL.createObjectURL(backup);
       const link = document.createElement("a");
       link.href = url;
@@ -361,41 +524,37 @@
     importButton.disabled = true;
     try {
       let backup;
-      try { backup = model.parseBackup(await file.text()); }
+      try { backup = model.parseWorkspaceBackup(await file.text()); }
       catch {
         report("Import failed — this is not a valid DigitalPinboard backup.");
         return;
       }
-      if (drag || pan || board.querySelector(".is-moving")) {
+      if (interactionBusy()) {
         report("Finish moving the board or note, then try importing again.");
         return;
       }
+      syncActivePage();
+      const count = data => data.pages.reduce((total, page) => total + page.notes.length, 0);
       const warning = loadFailed ? " This also replaces any unreadable saved notes." : "";
-      if (!window.confirm("Import backup with " + backup.notes.length + " note(s)? This replaces your entire current board (" +
-        notes.length + " visible or off-screen note(s)), not just the visible area." + warning +
-        "\n\nCancel and export your current board first if you want to keep it.")) return;
-      let viewSaved;
-      try { viewSaved = model.restoreBackup(storage, backup); }
+      if (!window.confirm("Import " + backup.pages.length + " page(s) with " + count(backup) + " note(s)? This replaces ALL current pages (" +
+        workspace.pages.length + " page(s), " + count(workspace) + " note(s))." + warning +
+        "\n\nCancel and export a backup first if you want to keep them.")) return;
+      try { model.writeWorkspace(storage, backup); }
       catch {
-        report("Import could not be saved — your current notes are unchanged.");
+        report("Import could not be saved — your current pages are unchanged.");
         return;
       }
       loadFailed = false;
-      cards.forEach(card => card.remove());
-      cards.clear();
-      notes = backup.notes;
-      view = backup.view;
-      notes.forEach(makeCard);
-      updateLayers();
-      renderView();
-      if (viewSaved) report("Board restored — " + notes.length + " note(s).", "success");
-      else report("Notes restored, but the board position could not be saved.");
+      workspace = backup;
+      closePageForm();
+      renderActivePage();
+      report("Backup restored — " + workspace.pages.length + " page(s), " + count(workspace) + " note(s).", "success");
     } finally { importButton.disabled = false; }
   });
 
-  notes.forEach(makeCard);
-  updateLayers();
-  renderView();
+  renderActivePage();
+  // Materialize the migrated workspace once; legacy keys are never deleted.
+  if (!loadFailed && needsMigration) save();
   if ("ResizeObserver" in window) new ResizeObserver(renderView).observe(viewport);
   else window.addEventListener("resize", renderView);
 })();
